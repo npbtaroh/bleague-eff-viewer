@@ -18,23 +18,21 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  build-and-deploy:
+  build:
+    name: Fetch data and build site
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - name: Check out source
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
       - name: Restore SQLite database cache
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v5
         with:
           path: bleague_data.db
           key: bleague-db-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
             bleague-db-
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v6
         with:
           python-version: "3.12"
       - name: Install parser dependency
@@ -44,16 +42,27 @@ jobs:
       - name: Export static page and JSON data
         run: python tools/build_static_data.py --db bleague_data.db --out site
       - name: Save refreshed SQLite database cache
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v5
         with:
           path: bleague_data.db
           key: bleague-db-${{ github.run_id }}-${{ github.run_attempt }}
-      - name: Configure GitHub Pages
-        uses: actions/configure-pages@v5
       - name: Upload site artifact
-        uses: actions/upload-pages-artifact@v3
+        uses: actions/upload-pages-artifact@v5
         with:
           path: site
+
+  # A separate job gives the artifact service time to expose the completed upload.
+  # Re-running only this job does not upload another artifact with the same name.
+  deploy:
+    name: Publish site
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v6
       - name: Publish site
         id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
