@@ -8,7 +8,6 @@ const positionGrid = document.querySelector("#position-grid");
 const lineupGrid = document.querySelector("#lineup-grid");
 const lineupTotal = document.querySelector("#lineup-total");
 const lineupHeading = document.querySelector("#lineup-heading");
-const lineupDescription = document.querySelector("#lineup-description");
 const lineupEmpty = document.querySelector("#lineup-empty");
 const selectedCaption = document.querySelector("#selected-caption");
 const gameCount = document.querySelector("#game-count");
@@ -22,7 +21,6 @@ const predictionBlock = document.querySelector("#prediction-block");
 const predictionGrid = document.querySelector("#prediction-grid");
 const predictionTotal = document.querySelector("#prediction-total");
 const predictionEmpty = document.querySelector("#prediction-empty");
-const predictionDescription = document.querySelector("#prediction-description");
 const teamContextHeading = document.querySelector("#team-context-heading");
 const gamesPlayedHeading = document.querySelector("#games-played-heading");
 const officialSeasonLink = document.querySelector("#official-season-link");
@@ -32,6 +30,86 @@ const scoreBreakdown = document.querySelector("#score-breakdown");
 const scoreGrid = document.querySelector("#score-grid");
 const scoreEmpty = document.querySelector("#score-empty");
 const ROLE_ORDER = ["C", "PF", "SF", "SG", "PG"];
+
+const bestFiveTabs = document.querySelector("#best-five-tabs");
+const bestFivePanels = document.querySelector("#best-five-panels");
+const bestFiveDescription = document.querySelector("#best-five-description");
+const bestFiveViews = [
+  { key: "prediction", button: document.querySelector("#tab-prediction"), panel: predictionBlock },
+  { key: "lineup", button: document.querySelector("#tab-lineup"), panel: document.querySelector("#lineup-block") },
+  { key: "score", button: document.querySelector("#tab-score"), panel: scoreBlock },
+];
+let bestFiveScope = "daily";
+let availableBestFiveViews = bestFiveViews;
+const preferredBestFiveView = { daily: "prediction", today: "prediction", season: "lineup" };
+
+function selectBestFive(key, focus = false) {
+  const selected = availableBestFiveViews.find(view => view.key === key) || availableBestFiveViews[0];
+  preferredBestFiveView[bestFiveScope] = selected.key;
+  for (const view of bestFiveViews) {
+    const active = view === selected;
+    view.button.setAttribute("aria-selected", String(active));
+    view.button.tabIndex = active ? 0 : -1;
+    view.panel.hidden = !active;
+  }
+  const descriptions = {
+    prediction: "試合前までの平均EFFで選んだ5人と、当日の実績。",
+    lineup: bestFiveScope === "daily" ? "当日のEFF合計が最大になる5人。" : "公式シーズン集計の平均EFF合計が最大になる5人。",
+    score: "勝利・同チームボーナス込みの合計が最大になる5人。カードのレアリティは含みません。",
+  };
+  bestFiveDescription.textContent = descriptions[selected.key];
+  if (focus) selected.button.focus();
+}
+
+function configureBestFive(scope) {
+  bestFiveScope = scope;
+  availableBestFiveViews = bestFiveViews.filter(view => scope === "daily"
+    || (scope === "today" ? view.key !== "score" : view.key === "lineup"));
+  for (const view of bestFiveViews) view.button.hidden = !availableBestFiveViews.includes(view);
+  bestFiveTabs.hidden = scope === "season";
+  bestFiveTabs.style.setProperty("--tab-count", availableBestFiveViews.length);
+  bestFiveViews[1].button.textContent = scope === "daily" ? "当日EFF" : "今季平均";
+  lineupHeading.classList.toggle("sr-only", scope !== "season");
+  selectBestFive(preferredBestFiveView[scope]);
+}
+
+bestFiveTabs.addEventListener("click", event => {
+  const view = bestFiveViews.find(item => item.button === event.target.closest("[role=tab]"));
+  if (view) selectBestFive(view.key);
+});
+bestFiveTabs.addEventListener("keydown", event => {
+  const index = availableBestFiveViews.findIndex(view => view.button === event.target);
+  if (index < 0) return;
+  let next;
+  if (event.key === "ArrowRight") next = (index + 1) % availableBestFiveViews.length;
+  if (event.key === "ArrowLeft") next = (index + availableBestFiveViews.length - 1) % availableBestFiveViews.length;
+  if (event.key === "Home") next = 0;
+  if (event.key === "End") next = availableBestFiveViews.length - 1;
+  if (next === undefined) return;
+  event.preventDefault();
+  selectBestFive(availableBestFiveViews[next].key, true);
+});
+let bestFiveTouch = null;
+bestFivePanels.addEventListener("touchstart", event => {
+  bestFiveTouch = null;
+  if (!window.matchMedia("(max-width: 760px)").matches || event.touches.length !== 1
+    || event.target.closest("a,button,input,select,textarea")) return;
+  const touch = event.touches[0];
+  if (touch.clientX <= 24 || touch.clientX >= window.innerWidth - 24) return;
+  bestFiveTouch = { x: touch.clientX, y: touch.clientY, time: Date.now() };
+}, { passive: true });
+bestFivePanels.addEventListener("touchend", event => {
+  const start = bestFiveTouch;
+  bestFiveTouch = null;
+  if (!start || event.touches.length || !event.changedTouches.length) return;
+  const dx = event.changedTouches[0].clientX - start.x;
+  const dy = event.changedTouches[0].clientY - start.y;
+  if (Math.abs(dx) < 60 || Math.abs(dx) < Math.abs(dy) * 1.5 || Date.now() - start.time > 1000) return;
+  const index = availableBestFiveViews.findIndex(view => view.key === preferredBestFiveView[bestFiveScope]);
+  const next = index + (dx < 0 ? 1 : -1);
+  if (next >= 0 && next < availableBestFiveViews.length) selectBestFive(availableBestFiveViews[next].key);
+}, { passive: true });
+bestFivePanels.addEventListener("touchcancel", () => { bestFiveTouch = null; }, { passive: true });
 
 function element(tag, className, text) {
   const node = document.createElement(tag);
@@ -161,24 +239,34 @@ function addOverallRow(player, index) {
 function addPositionCard(role, players) {
   const card = element("section", "position-card");
   const heading = element("h3", "", role);
-  heading.append(element("span", "", "TOP 5"));
+  heading.append(element("span", "", "EFF"));
   card.append(heading);
   const list = element("ol", "position-list");
-  if (!players.length) {
-    const item = element("li", "position-row", "該当選手なし");
-    item.style.gridTemplateColumns = "1fr";
+  if (!players.length) list.append(element("li", "empty-state", "該当選手なし"));
+  players.forEach((player, index) => {
+    const item = element("li", "position-row");
+    const nameLine = element("div", "position-name-line");
+    const name = element("strong", "position-player-name", player.player_name || "名前不明");
+    name.title = player.player_name || "名前不明";
+    nameLine.append(element("span", "position-rank", String(index + 1)), name);
+    const teamLine = element("div", "position-team-line");
+    const team = element("span", "position-team-name", player.team_name || "—");
+    team.title = player.team_name || "—";
+    teamLine.append(team, element("strong", "position-eff", formatMetric(player.efficiency)));
+    const matchupLine = element("div", "position-matchup-line");
+    const matchup = player.matchup;
+    if (matchup?.opponent_name) {
+      const opponent = element("span", "position-opponent", `vs ${matchup.opponent_name}`);
+      opponent.title = `vs ${matchup.opponent_name}`;
+      matchupLine.append(opponent);
+      if (matchup.result_mark) matchupLine.append(element("strong", `team-result-mark ${matchup.result_mark === "○" ? "win" : "loss"}`, matchup.result_mark));
+      if (matchup.team_score != null && matchup.opponent_score != null) {
+        matchupLine.append(element("span", "position-game-score", `${matchup.team_score}–${matchup.opponent_score}`));
+      }
+    }
+    item.append(nameLine, teamLine, matchupLine);
     list.append(item);
-  } else {
-    players.forEach((player, index) => {
-      const item = element("li", "position-row");
-      item.append(element("span", "position-rank", String(index + 1)));
-      const details = element("div", "position-player");
-      details.append(element("strong", "", player.player_name || "名前不明"));
-      addTeamContext(details, player.team_name, player.league, player.matchup, true);
-      item.append(details, element("span", "position-eff", formatMetric(player.efficiency)));
-      list.append(item);
-    });
-  }
+  });
   card.append(list);
   return card;
 }
@@ -189,6 +277,12 @@ function addLineupSlot(player, effLabel = "EFF") {
   slot.append(element("strong", "lineup-player", player.player_name || "名前不明"));
   addTeamContext(slot, player.team_name, player.league, player.matchup);
   slot.append(element("span", "lineup-eff", `${effLabel} ${formatMetric(player.efficiency)}`));
+  if ("pregame_games_played" in player) {
+    const average = player.pregame_efficiency == null
+      ? "試合前平均なし"
+      : `試合前平均 ${formatMetric(player.pregame_efficiency)}（${player.pregame_games_played}試合）`;
+    slot.append(element("small", "lineup-pregame", average));
+  }
   return slot;
 }
 
@@ -197,7 +291,7 @@ function addPredictionSlot(player) {
   slot.append(element("div", "lineup-role", `配置: ${player.role}`));
   slot.append(element("strong", "lineup-player", player.player_name || "名前不明"));
   addTeamContext(slot, player.team_name, player.league, player.matchup);
-  slot.append(element("span", "lineup-eff", `試合前EFF ${formatMetric(player.efficiency)}`));
+  slot.append(element("span", "lineup-eff", `試合前平均 ${formatMetric(player.efficiency)}`));
   slot.append(element("span", "prediction-actual", player.actual_efficiency === null
     ? "当日EFF —" : `当日EFF ${formatMetric(player.actual_efficiency)}`));
   return slot;
@@ -235,10 +329,6 @@ function render(payload) {
     ? `本日 ${payload.game_count}試合`
     : payload.scope === "season" ? `対象 ${payload.game_count}試合` : `${payload.game_count}試合`;
   seasonAverageNote.hidden = !["season", "today"].includes(payload.scope);
-  predictionDescription.textContent = "試合前までの平均EFFで選んだ5人と、当日の実績。";
-  lineupDescription.textContent = ["season", "today"].includes(payload.scope)
-    ? "公式シーズン集計の平均EFFで選出。試合前予測とは集計元・算出基準が異なるため、同じ選手でも値が異なる場合があります。"
-    : "当日のEFF合計が最大になる5人。";
   todayScopeNote.hidden = payload.scope !== "today";
   teamContextHeading.textContent = payload.scope === "season" ? "チーム" : "チーム・対戦";
   document.body.classList.toggle("daily-mode", payload.scope === "daily");
@@ -249,7 +339,6 @@ function render(payload) {
   matchupsGrid.replaceChildren(...(payload.matchups || []).map(addMatchupCard));
   matchupsBlock.hidden = payload.scope !== "today" || !(payload.matchups || []).length;
   const prediction = ["daily", "today"].includes(payload.scope) ? payload.prediction_lineup : null;
-  predictionBlock.hidden = !prediction;
   if (prediction) {
     predictionGrid.replaceChildren(...prediction.players.map(addPredictionSlot));
     predictionGrid.hidden = false;
@@ -264,7 +353,7 @@ function render(payload) {
     predictionGrid.replaceChildren();
     predictionGrid.hidden = true;
     predictionTotal.replaceChildren();
-    predictionEmpty.hidden = true;
+    predictionEmpty.hidden = false;
   }
   officialUpdatedAt.textContent = formatUpdatedAt(payload.season_updated_at);
   lineupHeading.textContent = ["season", "today"].includes(payload.scope)
@@ -286,7 +375,6 @@ function render(payload) {
     lineupTotal.hidden = true;
     lineupEmpty.hidden = false;
   }
-  scoreBlock.hidden = payload.scope !== "daily";
   const score = payload.score_lineup;
   scoreGrid.replaceChildren();
   scoreTotal.replaceChildren();
@@ -304,6 +392,7 @@ function render(payload) {
     }
   }
   positionGrid.replaceChildren(...ROLE_ORDER.map(role => addPositionCard(role, payload.by_position[role] || [])));
+  configureBestFive(payload.scope);
   statusBox.hidden = true;
   results.hidden = false;
 }

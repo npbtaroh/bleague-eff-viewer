@@ -545,6 +545,37 @@ def historical_prediction_candidates(path: Path, game_date: str, league: str,
     return output
 
 
+def get_pregame_averages(path: Path, game_date: str) -> dict[tuple[str, str], dict]:
+    """Average game-derived EFF over appearances strictly before this date.
+
+    Keep leagues separate; count only period-0 rows with positive playing time.
+    Team transfers do not erase a player's earlier appearances in that league.
+    """
+    target = datetime.strptime(game_date, "%Y-%m-%d")
+    season_year = target.year if target.month >= 7 else target.year - 1
+    with closing(connect_db(path)) as con:
+        rows = con.execute("""
+            SELECT g.league, p.player_id, COUNT(*),
+                   SUM(COALESCE(p.points,0) + COALESCE(p.assists,0)
+                     + COALESCE(p.blocks,0) + COALESCE(p.steals,0)
+                     + COALESCE(p.fouls_drawn,0) + COALESCE(p.total_rebounds,0)
+                     - COALESCE(p.turnovers,0) - COALESCE(p.blocks_received,0)
+                     - COALESCE(p.fouls,0) - COALESCE(p.fga,0) + COALESCE(p.fgm,0)
+                     - COALESCE(p.fta,0) + COALESCE(p.ftm,0))
+            FROM player_period_stats p JOIN games g USING(schedule_key)
+            WHERE p.period=0 AND COALESCE(p.minutes_seconds,0)>0
+              AND g.game_date>=? AND g.game_date<?
+            GROUP BY g.league,p.player_id
+        """, (f"{season_year}-07-01", game_date)).fetchall()
+    return {
+        (str(player_id), league): {
+            "pregame_efficiency": round(total / appearances, 1),
+            "pregame_games_played": appearances,
+        }
+        for league, player_id, appearances, total in rows
+    }
+
+
 def get_or_create_daily_prediction(path: Path, game_date: str, league: str,
                                    candidate_players: list[dict] | None = None,
                                    matchup_contexts: dict | None = None,
@@ -791,6 +822,13 @@ def get_rankings(path: Path, game_date: str, league: str) -> dict:
             path, game_date, league, matchup_contexts=matchup_contexts,
             team_aliases=team_aliases
         )
+    if not season_mode:
+        pregame_averages = get_pregame_averages(path, game_date)
+        for player in players:
+            player.update(pregame_averages.get(
+                (str(player["player_id"]), player["league"]),
+                {"pregame_efficiency": None, "pregame_games_played": 0},
+            ))
     by_position = {role: [] for role in ROLES}
     for player in players:
         for role in ROLES:
