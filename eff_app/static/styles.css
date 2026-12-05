@@ -171,7 +171,7 @@ h2 { margin: 0; color: var(--navy); font-size: 19px; letter-spacing: -.02em; }
   .overall-table th:nth-child(n+4):nth-child(-n+9), .overall-table td:nth-child(n+4):nth-child(-n+9) { text-align: right; }
   .matchups-grid { grid-template-columns: 1fr; }
   .lineup-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .position-grid { grid-auto-columns: min(82%, 280px); }
+  .position-grid { grid-auto-columns: clamp(160px, 58%, 190px); gap: 8px; }
 }
 @media (max-width: 430px) {
   .page-shell { width: calc(100% - 24px); }
@@ -239,3 +239,15 @@ h2 { margin: 0; color: var(--navy); font-size: 19px; letter-spacing: -.02em; }
 
 .best-five .lineup-player { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; min-height: 2.8em; line-height: 1.4; white-space: normal; }
 .best-five-panel .section-heading h3:not(.sr-only) { margin: 0 auto 0 0; font-size: 16px; }
+
+/* A visible mobile affordance supplements the three always-visible tabs. */
+.best-five-swipe-hint { display: none; }
+@media (max-width: 760px) {
+  .best-five-tabs { margin-bottom: 10px; }
+  .best-five-tabs button { padding-inline: 3px; font-size: 11px; white-space: nowrap; }
+  .best-five-swipe-hint { display: flex; align-items: center; justify-content: center; gap: 7px; width: fit-content; margin: -3px 0 8px auto; padding: 2px 8px; border: 1px solid #dcebe8; border-radius: 20px; background: #f3f9f7; color: var(--teal); font-size: 10px; }
+  .best-five-swipe-hint span { font-size: 13px; line-height: 1; }
+  .overall-table th.minutes-column, .overall-table td.minutes-column { width: 42px; padding-inline: 2px; }
+  .overall-table th.minutes-column { white-space: normal; font-size: 9px; }
+  .overall-table td.minutes-column { white-space: nowrap; font-size: 10px; }
+}

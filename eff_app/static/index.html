@@ -39,13 +39,14 @@
         <h2 id="best-five-heading">ベスト5</h2>
         <p id="best-five-description" class="best-five-description" aria-live="polite">試合前までの平均EFFで選んだ5人と、当日の実績。</p>
         <div id="best-five-tabs" class="best-five-tabs" role="tablist" aria-label="ベスト5の選び方">
-          <button id="tab-prediction" type="button" role="tab" aria-selected="true" aria-controls="prediction-block" tabindex="0">試合前平均</button>
+          <button id="tab-prediction" type="button" role="tab" aria-selected="true" aria-controls="prediction-block" tabindex="0">試合前平均EFF</button>
           <button id="tab-lineup" type="button" role="tab" aria-selected="false" aria-controls="lineup-block" tabindex="-1">当日EFF</button>
           <button id="tab-score" type="button" role="tab" aria-selected="false" aria-controls="score-block" tabindex="-1">ボーナス込み</button>
         </div>
+        <p id="best-five-swipe-hint" class="best-five-swipe-hint"><span aria-hidden="true">←</span> スワイプでも切替 <span aria-hidden="true">→</span></p>
         <div id="best-five-panels" class="best-five-panels">
           <section id="prediction-block" class="best-five-panel prediction-block" role="tabpanel" aria-labelledby="tab-prediction" tabindex="0">
-            <div class="section-heading"><h3 id="prediction-heading" class="sr-only">試合前平均</h3><div id="prediction-total" class="lineup-total"></div></div>
+            <div class="section-heading"><h3 id="prediction-heading" class="sr-only">試合前平均EFF</h3><div id="prediction-total" class="lineup-total"></div></div>
             <div id="prediction-grid" class="lineup-grid"></div>
             <div id="prediction-empty" class="empty-state" hidden>この日より前の出場記録だけでは、5つのポジションを埋められません。</div>
           </section>
@@ -76,7 +77,7 @@
         </div>
         <div class="overall-table-wrap">
           <table class="overall-table">
-            <thead><tr><th>順位</th><th>選手</th><th id="team-context-heading">チーム・対戦</th><th class="mobile-detail">ポジション</th><th class="numeric">EFF</th><th class="numeric">得点</th><th class="numeric">リバウンド</th><th class="numeric">アシスト</th><th class="numeric mobile-hide">出場時間</th><th id="games-played-heading" class="numeric mobile-hide games-played-column">出場試合</th></tr></thead>
+            <thead><tr><th>順位</th><th>選手</th><th id="team-context-heading">チーム・対戦</th><th class="mobile-detail">ポジション</th><th class="numeric">EFF</th><th class="numeric">得点</th><th class="numeric">リバウンド</th><th class="numeric">アシスト</th><th class="numeric minutes-column">出場時間</th><th id="games-played-heading" class="numeric mobile-hide games-played-column">出場試合</th></tr></thead>
             <tbody id="overall-body"></tbody>
           </table>
         </div>

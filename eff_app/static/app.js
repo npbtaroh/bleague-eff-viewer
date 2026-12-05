@@ -33,6 +33,7 @@ const ROLE_ORDER = ["C", "PF", "SF", "SG", "PG"];
 
 const bestFiveTabs = document.querySelector("#best-five-tabs");
 const bestFivePanels = document.querySelector("#best-five-panels");
+const bestFiveSwipeHint = document.querySelector("#best-five-swipe-hint");
 const bestFiveDescription = document.querySelector("#best-five-description");
 const bestFiveViews = [
   { key: "prediction", button: document.querySelector("#tab-prediction"), panel: predictionBlock },
@@ -67,6 +68,7 @@ function configureBestFive(scope) {
     || (scope === "today" ? view.key !== "score" : view.key === "lineup"));
   for (const view of bestFiveViews) view.button.hidden = !availableBestFiveViews.includes(view);
   bestFiveTabs.hidden = scope === "season";
+  bestFiveSwipeHint.hidden = availableBestFiveViews.length < 2;
   bestFiveTabs.style.setProperty("--tab-count", availableBestFiveViews.length);
   bestFiveViews[1].button.textContent = scope === "daily" ? "当日EFF" : "今季平均";
   lineupHeading.classList.toggle("sr-only", scope !== "season");
@@ -214,7 +216,7 @@ function addOverallRow(player, index) {
     [player.points === null ? "—" : formatMetric(player.points), "numeric"],
     [player.total_rebounds === null ? "—" : formatMetric(player.total_rebounds), "numeric"],
     [player.assists === null ? "—" : formatMetric(player.assists), "numeric"],
-    [player.minutes || "—", "numeric"],
+    [player.minutes || "—", "numeric minutes-column"],
     [String(player.games_played ?? 0), "numeric mobile-hide games-played-column"],
   ];
   for (let index = 0; index < values.length; index += 1) {
