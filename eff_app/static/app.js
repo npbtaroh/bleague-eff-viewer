@@ -356,12 +356,12 @@ function render(payload) {
     const actual = prediction.actual_efficiency_total == null
       ? ["結果 未試合"]
       : [`結果 ${formatMetric(prediction.actual_efficiency_total)}`, `（出場${prediction.actual_players_played}/5）`];
-    renderBestFiveSummary(predictionTotal, ["試合前EFF合計"],
+    renderBestFiveSummary(predictionTotal, ["試合前平均EFF合計"],
       formatMetric(prediction.efficiency_total), actual);
   } else {
     predictionGrid.replaceChildren();
     predictionGrid.hidden = true;
-    renderBestFiveSummary(predictionTotal, ["試合前EFF合計"], "—");
+    renderBestFiveSummary(predictionTotal, ["試合前平均EFF合計"], "—");
     predictionEmpty.hidden = false;
   }
   officialUpdatedAt.textContent = formatUpdatedAt(payload.season_updated_at);
@@ -392,11 +392,11 @@ function render(payload) {
   scoreEmpty.hidden = true;
   if (payload.scope === "daily") {
     if (score) {
-      renderBestFiveSummary(scoreTotal, [
+      renderBestFiveSummary(scoreTotal, ["スコア合計"], String(score.score_total), [
         `EFF合計 ${formatMetric(score.efficiency_total)}`,
         `勝利チーム${score.winning_players}人（+${score.win_bonus_percent}%）`,
         `同チーム最大${score.largest_team_count}人（+${score.same_team_bonus_percent}%）`,
-      ], String(score.score_total));
+      ]);
       scoreGrid.replaceChildren(...score.players.map(player => addLineupSlot(player)));
     } else {
       scoreEmpty.textContent = "試合結果が未確定、または5つのポジションを埋められないため、スコアを算出できません。";
