@@ -36,28 +36,32 @@
       </div>
 
       <section id="best-five" class="section-block best-five" aria-labelledby="best-five-heading">
-        <h2 id="best-five-heading">ベスト5</h2>
-        <p id="best-five-description" class="best-five-description" aria-live="polite">試合前までの平均EFFで選んだ5人と、当日の実績。</p>
+        <div class="best-five-heading-row">
+          <h2 id="best-five-heading">ベスト5</h2>
+        <p id="best-five-swipe-hint" class="best-five-swipe-hint"><span aria-hidden="true">←</span> スワイプでも切替 <span aria-hidden="true">→</span></p>
+        </div>
         <div id="best-five-tabs" class="best-five-tabs" role="tablist" aria-label="ベスト5の選び方">
           <button id="tab-prediction" type="button" role="tab" aria-selected="true" aria-controls="prediction-block" tabindex="0">試合前平均EFF</button>
           <button id="tab-lineup" type="button" role="tab" aria-selected="false" aria-controls="lineup-block" tabindex="-1">当日EFF</button>
           <button id="tab-score" type="button" role="tab" aria-selected="false" aria-controls="score-block" tabindex="-1">ボーナス込み</button>
         </div>
-        <p id="best-five-swipe-hint" class="best-five-swipe-hint"><span aria-hidden="true">←</span> スワイプでも切替 <span aria-hidden="true">→</span></p>
+        <p id="best-five-description" class="best-five-description" aria-live="polite">試合前までの平均EFFで選んだ5人と、当日の実績。</p>
         <div id="best-five-panels" class="best-five-panels">
           <section id="prediction-block" class="best-five-panel prediction-block" role="tabpanel" aria-labelledby="tab-prediction" tabindex="0">
-            <div class="section-heading"><h3 id="prediction-heading" class="sr-only">試合前平均EFF</h3><div id="prediction-total" class="lineup-total"></div></div>
+            <h3 id="prediction-heading" class="sr-only">試合前平均EFF</h3>
+            <div id="prediction-total" class="best-five-summary"></div>
             <div id="prediction-grid" class="lineup-grid"></div>
             <div id="prediction-empty" class="empty-state" hidden>この日より前の出場記録だけでは、5つのポジションを埋められません。</div>
           </section>
           <section id="lineup-block" class="best-five-panel lineup-block" role="tabpanel" aria-labelledby="tab-lineup" tabindex="0" hidden>
-            <div class="section-heading"><h3 id="lineup-heading" class="sr-only">当日EFF</h3><div id="lineup-total" class="lineup-total"></div></div>
+            <h3 id="lineup-heading" class="sr-only">当日EFF</h3>
+            <div id="lineup-total" class="best-five-summary"></div>
             <div id="lineup-grid" class="lineup-grid"></div>
             <div id="lineup-empty" class="empty-state" hidden>5つのポジションすべてを埋められる選手がいません。</div>
           </section>
           <section id="score-block" class="best-five-panel score-block" role="tabpanel" aria-labelledby="tab-score" tabindex="0" hidden>
-            <div class="section-heading"><h3 class="sr-only">ボーナス込み</h3><div id="score-total" class="lineup-total"></div></div>
-            <p id="score-breakdown" class="score-breakdown"></p>
+            <h3 class="sr-only">ボーナス込み</h3>
+            <div id="score-total" class="best-five-summary"></div>
             <div id="score-grid" class="lineup-grid"></div>
             <div id="score-empty" class="empty-state" hidden>試合結果が未確定、または5つのポジションを埋められないため、スコアを算出できません。</div>
           </section>

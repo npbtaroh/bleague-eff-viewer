@@ -109,10 +109,6 @@ h2 { margin: 0; color: var(--navy); font-size: 19px; letter-spacing: -.02em; }
 .eff-value { color: var(--navy); font-size: 15px; font-weight: 800; }
 .lineup-block { border-top: 3px solid var(--accent); }
 .prediction-block { border-top: 3px solid var(--teal); }
-.prediction-total-value { display: flex; align-items: baseline; justify-content: flex-end; gap: 8px; }
-.prediction-total-value strong { color: var(--teal); font-size: 22px; line-height: 1.1; font-variant-numeric: tabular-nums; }
-.prediction-total-value span { color: var(--muted); font-size: 11px; font-weight: 650; }
-.prediction-block .lineup-total { max-width: 100%; white-space: normal; }
 .prediction-actual { display: block; margin-top: 5px; color: var(--accent); font-size: 12px; font-weight: 750; font-variant-numeric: tabular-nums; }
 .lineup-block .section-heading { align-items: center; }
 .lineup-total { color: var(--navy); font-size: 13px; font-weight: 700; text-align: right; white-space: nowrap; }
@@ -180,10 +176,6 @@ h2 { margin: 0; color: var(--navy); font-size: 19px; letter-spacing: -.02em; }
   .summary-line { align-items: start; flex-direction: column; gap: 2px; }
   .lineup-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .section-heading { align-items: start; }
-  .prediction-total { font-size: 11px; }
-  .prediction-total-value { display: block; }
-  .prediction-total-value strong { display: inline; font-size: 18px; }
-  .prediction-total-value span { display: block; }
   .overall-table th:nth-child(1), .overall-table td:nth-child(1) { width: 20px; }
   .overall-table th:nth-child(2), .overall-table td:nth-child(2) { width: 64px; }
   .overall-table th:nth-child(3), .overall-table td:nth-child(3) { width: 84px; }
@@ -194,18 +186,14 @@ h2 { margin: 0; color: var(--navy); font-size: 19px; letter-spacing: -.02em; }
 .intro .official-season-link { font-size: 12px; white-space: nowrap; }
 [hidden] { display: none !important; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
-.best-five-description { min-height: 3.1em; margin: 7px 0 12px; color: var(--muted); font-size: 12px; }
-.best-five-tabs { display: grid; grid-template-columns: repeat(var(--tab-count, 3), minmax(0, 1fr)); gap: 4px; padding: 4px; margin-bottom: 14px; border-radius: 9px; background: #edf1f3; }
+.best-five-description { min-height: 3.1em; margin: 0 0 6px; color: var(--muted); font-size: 12px; }
+.best-five-tabs { display: grid; grid-template-columns: repeat(var(--tab-count, 3), minmax(0, 1fr)); gap: 4px; padding: 4px; margin-bottom: 9px; border-radius: 9px; background: #edf1f3; }
 .best-five-tabs button { min-height: 42px; padding: 8px 6px; border: 0; border-radius: 6px; background: transparent; color: #52616e; font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
 .best-five-tabs button[aria-selected=true] { background: var(--surface); color: var(--teal); box-shadow: 0 1px 5px rgb(16 35 55 / 10%); }
 .best-five-tabs button:focus-visible, .best-five-panel:focus-visible, .position-grid:focus-visible { outline: 2px solid var(--teal); outline-offset: 2px; }
 .best-five-panel { border: 0; }
-.best-five-panel .section-heading { align-items: center; justify-content: flex-end; min-height: 48px; margin-bottom: 12px; }
-.best-five-panel .lineup-total strong { font-size: 25px; }
-.best-five-panel .lineup-total { font-size: 12px; }
 .best-five-panels { touch-action: pan-y pinch-zoom; }
 .lineup-pregame { display: block; margin-top: 5px; color: #52616e; font-size: 11px; line-height: 1.5; }
-.score-breakdown { margin: 0 0 12px; color: var(--muted); font-size: 11px; overflow-wrap: anywhere; }
 @media (max-width: 760px) {
   .best-five-tabs button { font-size: 12px; }
 }
@@ -238,16 +226,32 @@ h2 { margin: 0; color: var(--navy); font-size: 19px; letter-spacing: -.02em; }
 }
 
 .best-five .lineup-player { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; min-height: 2.8em; line-height: 1.4; white-space: normal; }
-.best-five-panel .section-heading h3:not(.sr-only) { margin: 0 auto 0 0; font-size: 16px; }
 
 /* A visible mobile affordance supplements the three always-visible tabs. */
 .best-five-swipe-hint { display: none; }
 @media (max-width: 760px) {
   .best-five-tabs { margin-bottom: 10px; }
   .best-five-tabs button { padding-inline: 3px; font-size: 11px; white-space: nowrap; }
-  .best-five-swipe-hint { display: flex; align-items: center; justify-content: center; gap: 7px; width: fit-content; margin: -3px 0 8px auto; padding: 2px 8px; border: 1px solid #dcebe8; border-radius: 20px; background: #f3f9f7; color: var(--teal); font-size: 10px; }
+  .best-five-swipe-hint { display: flex; align-items: center; justify-content: center; gap: 7px; width: fit-content; margin: 0; padding: 2px 8px; border: 1px solid #dcebe8; border-radius: 20px; background: #f3f9f7; color: var(--teal); font-size: 10px; }
   .best-five-swipe-hint span { font-size: 13px; line-height: 1; }
   .overall-table th.minutes-column, .overall-table td.minutes-column { width: 42px; padding-inline: 2px; }
   .overall-table th.minutes-column { white-space: normal; font-size: 9px; }
   .overall-table td.minutes-column { white-space: nowrap; font-size: 10px; }
+}
+
+.best-five-heading-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px; }
+.best-five-heading-row h2 { flex-shrink: 0; }
+.best-five-heading-row .best-five-swipe-hint { flex-shrink: 0; }
+.best-five-summary { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(72px, 1fr) minmax(0, 1fr); align-items: center; column-gap: 10px; min-height: 76px; margin: 0 0 12px; }
+.summary-context, .summary-notes { display: flex; flex-direction: column; justify-content: center; gap: 2px; min-width: 0; color: #52616e; font-size: 12px; line-height: 1.5; }
+.summary-context { align-items: flex-start; }
+.summary-context span { white-space: nowrap; }
+.summary-points { text-align: center; color: var(--accent); font-size: 30px; line-height: 1.1; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.summary-notes { text-align: right; }
+.best-five-panel > h3:not(.sr-only) { margin: 0 0 5px; color: var(--navy); font-size: 16px; }
+@media (max-width: 760px) {
+  .summary-context { font-size: 10px; }
+  .summary-notes { font-size: 11px; }
+  .summary-points { font-size: 26px; }
+  .best-five-heading-row .best-five-swipe-hint { padding: 2px 6px; gap: 4px; font-size: 9px; }
 }

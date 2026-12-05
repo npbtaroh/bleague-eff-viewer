@@ -26,7 +26,6 @@ const gamesPlayedHeading = document.querySelector("#games-played-heading");
 const officialSeasonLink = document.querySelector("#official-season-link");
 const scoreBlock = document.querySelector("#score-block");
 const scoreTotal = document.querySelector("#score-total");
-const scoreBreakdown = document.querySelector("#score-breakdown");
 const scoreGrid = document.querySelector("#score-grid");
 const scoreEmpty = document.querySelector("#score-empty");
 const ROLE_ORDER = ["C", "PF", "SF", "SG", "PG"];
@@ -56,7 +55,7 @@ function selectBestFive(key, focus = false) {
   const descriptions = {
     prediction: "試合前までの平均EFFで選んだ5人と、当日の実績。",
     lineup: bestFiveScope === "daily" ? "当日のEFF合計が最大になる5人。" : "公式シーズン集計の平均EFF合計が最大になる5人。",
-    score: "勝利・同チームボーナス込みの合計が最大になる5人。カードのレアリティは含みません。",
+    score: "勝利・同チームボーナス込みで選出。カードのレアリティは含みません。",
   };
   bestFiveDescription.textContent = descriptions[selected.key];
   if (focus) selected.button.focus();
@@ -322,6 +321,15 @@ function addMatchupCard(matchup) {
   return card;
 }
 
+function renderBestFiveSummary(container, context, value, notes = []) {
+  const left = element("div", "summary-context");
+  for (const line of context) left.append(element("span", "", line));
+  const points = element("strong", "summary-points", value);
+  const right = element("div", "summary-notes");
+  for (const line of notes) right.append(element("span", "", line));
+  container.replaceChildren(left, points, right);
+}
+
 function render(payload) {
   const periodLabel = payload.scope === "today"
     ? "本日対象 · 対戦チームの今季平均"
@@ -345,16 +353,15 @@ function render(payload) {
     predictionGrid.replaceChildren(...prediction.players.map(addPredictionSlot));
     predictionGrid.hidden = false;
     predictionEmpty.hidden = true;
-    const actual = prediction.actual_efficiency_total === null
-      ? "未試合" : `${formatMetric(prediction.actual_efficiency_total)}（出場${prediction.actual_players_played}/5）`;
-    const totalValue = element("div", "prediction-total-value");
-    totalValue.append(element("strong", "", formatMetric(prediction.efficiency_total)));
-    totalValue.append(element("span", "", `試合前／結果 ${actual}`));
-    predictionTotal.replaceChildren(document.createTextNode("試合前EFF合計"), totalValue);
+    const actual = prediction.actual_efficiency_total == null
+      ? ["結果 未試合"]
+      : [`結果 ${formatMetric(prediction.actual_efficiency_total)}`, `（出場${prediction.actual_players_played}/5）`];
+    renderBestFiveSummary(predictionTotal, ["試合前EFF合計"],
+      formatMetric(prediction.efficiency_total), actual);
   } else {
     predictionGrid.replaceChildren();
     predictionGrid.hidden = true;
-    predictionTotal.replaceChildren();
+    renderBestFiveSummary(predictionTotal, ["試合前EFF合計"], "—");
     predictionEmpty.hidden = false;
   }
   officialUpdatedAt.textContent = formatUpdatedAt(payload.season_updated_at);
@@ -364,8 +371,9 @@ function render(payload) {
   overallBody.replaceChildren(...payload.overall.map(addOverallRow));
   overallEmpty.hidden = payload.overall.length !== 0;
   if (payload.best_lineup) {
-    lineupTotal.replaceChildren(document.createTextNode(payload.scope === "season" ? "5人の平均EFF合計" : "5人のEFF合計"));
-    lineupTotal.append(element("strong", "", formatMetric(payload.best_lineup.efficiency_total)));
+    renderBestFiveSummary(lineupTotal,
+      [["season", "today"].includes(payload.scope) ? "平均EFF合計" : "EFF合計"],
+      formatMetric(payload.best_lineup.efficiency_total));
     const lineupEffLabel = ["season", "today"].includes(payload.scope) ? "公式平均EFF" : "EFF";
     lineupGrid.replaceChildren(...payload.best_lineup.players.map(player => addLineupSlot(player, lineupEffLabel)));
     lineupGrid.hidden = false;
@@ -374,19 +382,21 @@ function render(payload) {
   } else {
     lineupGrid.replaceChildren();
     lineupGrid.hidden = true;
-    lineupTotal.hidden = true;
+    renderBestFiveSummary(lineupTotal, ["EFF合計"], "—");
+    lineupTotal.hidden = false;
     lineupEmpty.hidden = false;
   }
   const score = payload.score_lineup;
   scoreGrid.replaceChildren();
-  scoreTotal.replaceChildren();
-  scoreBreakdown.textContent = "";
+  renderBestFiveSummary(scoreTotal, ["スコア合計"], "—");
   scoreEmpty.hidden = true;
   if (payload.scope === "daily") {
     if (score) {
-      scoreTotal.append(document.createTextNode("5人のスコア合計"),
-        element("strong", "", String(score.score_total)));
-      scoreBreakdown.textContent = `EFF合計 ${formatMetric(score.efficiency_total)} ×（1 ＋ 勝利 ${score.win_bonus_percent}% ＋ 同チーム ${score.same_team_bonus_percent}%）＝ ${score.score_total} · 勝利チーム所属 ${score.winning_players}人／同チーム最大 ${score.largest_team_count}人`;
+      renderBestFiveSummary(scoreTotal, [
+        `EFF合計 ${formatMetric(score.efficiency_total)}`,
+        `勝利チーム${score.winning_players}人（+${score.win_bonus_percent}%）`,
+        `同チーム最大${score.largest_team_count}人（+${score.same_team_bonus_percent}%）`,
+      ], String(score.score_total));
       scoreGrid.replaceChildren(...score.players.map(player => addLineupSlot(player)));
     } else {
       scoreEmpty.textContent = "試合結果が未確定、または5つのポジションを埋められないため、スコアを算出できません。";
