@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import importlib.util
 import json
 import shutil
@@ -25,6 +26,21 @@ def load_app():
     return module
 
 
+def copy_static_assets(static_dir: Path, out_dir: Path) -> None:
+    """Version asset URLs by content so browsers refresh changed JS and CSS."""
+    assets = ("app.js", "styles.css", "calculator.js")
+    versions = {}
+    for name in assets:
+        content = (static_dir / name).read_bytes()
+        versions[name] = hashlib.sha256(content).hexdigest()[:16]
+        shutil.copy2(static_dir / name, out_dir / name)
+    for name in ("index.html", "calculator.html"):
+        html = (static_dir / name).read_text(encoding="utf-8")
+        for asset, version in versions.items():
+            html = html.replace(f'"./{asset}"', f'"./{asset}?v={version}"')
+        (out_dir / name).write_text(html, encoding="utf-8")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="GitHub Pages向けの静的データを書き出します")
     parser.add_argument("--db", type=Path, default=ROOT / "bleague_data.db")
@@ -38,8 +54,7 @@ def main() -> int:
     app = load_app()
     out_dir.mkdir(parents=True, exist_ok=True)
     static_dir = ROOT / "eff_app" / "static"
-    for asset in ("index.html", "app.js", "styles.css", "calculator.html", "calculator.js"):
-        shutil.copy2(static_dir / asset, out_dir / asset)
+    copy_static_assets(static_dir, out_dir)
 
     dates = app.get_dates(db_path)
     leagues = app.get_leagues(db_path)
