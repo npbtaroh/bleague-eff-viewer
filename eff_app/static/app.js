@@ -53,7 +53,7 @@ function selectBestFive(key, focus = false) {
     view.panel.hidden = !active;
   }
   const descriptions = {
-    prediction: "試合前までの平均EFFで選んだ5人と、当日の実績。",
+    prediction: bestFiveScope === "today" ? "試合前平均EFFで選出。試合別記録から算出するため、公式の今季平均と差が出る場合があります。" : "試合前までの平均EFFで選んだ5人と、当日の実績。",
     lineup: bestFiveScope === "daily" ? "当日のEFF合計が最大になる5人。" : "公式シーズン集計の平均EFF合計が最大になる5人。",
     score: "勝利・同チームボーナス込みで選出。カードのレアリティは含みません。",
   };
@@ -62,11 +62,12 @@ function selectBestFive(key, focus = false) {
 }
 
 function configureBestFive(scope) {
+  scope = scope === "next" ? "today" : scope;
   bestFiveScope = scope;
   availableBestFiveViews = bestFiveViews.filter(view => scope === "daily"
-    || (scope === "today" ? view.key !== "score" : view.key === "lineup"));
+    || (scope === "today" ? view.key === "prediction" : view.key === "lineup"));
   for (const view of bestFiveViews) view.button.hidden = !availableBestFiveViews.includes(view);
-  bestFiveTabs.hidden = scope === "season";
+  bestFiveTabs.hidden = availableBestFiveViews.length < 2;
   bestFiveSwipeHint.hidden = availableBestFiveViews.length < 2;
   bestFiveTabs.style.setProperty("--tab-count", availableBestFiveViews.length);
   bestFiveViews[1].button.textContent = scope === "daily" ? "当日EFF" : "今季平均";
@@ -133,8 +134,10 @@ function formatDate(date) {
 }
 
 function formatMetric(value) {
+  if (value == null || !Number.isFinite(Number(value))) return "—";
   const number = Number(value);
-  return Number.isInteger(number) ? String(number) : number.toFixed(1);
+  const rounded = Math.sign(number) * Math.round(Math.abs(number));
+  return String(rounded === 0 ? 0 : rounded);
 }
 
 function formatUpdatedAt(value) {
@@ -205,6 +208,13 @@ function addTeamContext(parent, teamName, league, matchup, compactRanking = fals
   parent.append(context);
 }
 
+function previousEffNode(player, compact = false) {
+  const value = player.previous_efficiency == null ? "—" : formatMetric(player.previous_efficiency);
+  const node = element("small", "previous-eff", `${compact ? "前EFF" : "前試合EFF"} ${value}`);
+  node.title = player.previous_game_date ? `チームの前試合：${formatDate(player.previous_game_date)}${player.previous_efficiency == null ? "（出場なし、または記録未取得）" : ""}` : "チームの前試合の記録がありません";
+  return node;
+}
+
 function addOverallRow(player, index) {
   const row = document.createElement("tr");
   const values = [
@@ -230,6 +240,7 @@ function addOverallRow(player, index) {
       cell.replaceChildren(
         element("strong", "", value),
         element("small", "player-mobile-meta", player.position || "—"),
+        previousEffNode(player, true),
       );
     }
     row.append(cell);
@@ -253,19 +264,24 @@ function addPositionCard(role, players) {
     const teamLine = element("div", "position-team-line");
     const team = element("span", "position-team-name", player.team_name || "—");
     team.title = player.team_name || "—";
-    teamLine.append(team, element("strong", "position-eff", formatMetric(player.efficiency)));
+    const teamInfo = element("span", "position-team-info");
+    teamInfo.append(team);
+    if (player.matchup) teamInfo.append(element("small", "position-record", `${player.matchup.team_wins}勝${player.matchup.team_losses}敗`));
+    teamLine.append(teamInfo, element("strong", "position-eff", formatMetric(player.efficiency)));
     const matchupLine = element("div", "position-matchup-line");
     const matchup = player.matchup;
     if (matchup?.opponent_name) {
       const opponent = element("span", "position-opponent", `vs ${matchup.opponent_name}`);
       opponent.title = `vs ${matchup.opponent_name}`;
       matchupLine.append(opponent);
-      if (matchup.result_mark) matchupLine.append(element("strong", `team-result-mark ${matchup.result_mark === "○" ? "win" : "loss"}`, matchup.result_mark));
-      if (matchup.team_score != null && matchup.opponent_score != null) {
-        matchupLine.append(element("span", "position-game-score", `${matchup.team_score}–${matchup.opponent_score}`));
-      }
+      matchupLine.append(element("small", "position-record", `${matchup.opponent_wins}勝${matchup.opponent_losses}敗`));
     }
-    item.append(nameLine, teamLine, matchupLine);
+    const recentLine = element("div", "position-recent-line");
+    const result = element("span", "position-result");
+    if (matchup?.result_mark) result.append(element("strong", `team-result-mark ${matchup.result_mark === "○" ? "win" : "loss"}`, matchup.result_mark));
+    if (matchup?.team_score != null && matchup?.opponent_score != null) result.append(element("span", "position-game-score", `${matchup.team_score}–${matchup.opponent_score}`));
+    recentLine.append(result, previousEffNode(player, true));
+    item.append(nameLine, teamLine, matchupLine, recentLine);
     list.append(item);
   });
   card.append(list);
@@ -284,39 +300,33 @@ function addLineupSlot(player, effLabel = "EFF") {
       : `試合前平均 ${formatMetric(player.pregame_efficiency)}（${player.pregame_games_played}試合）`;
     slot.append(element("small", "lineup-pregame", average));
   }
+  slot.append(previousEffNode(player));
   return slot;
 }
 
-function addPredictionSlot(player) {
+function addPredictionSlot(player, upcoming = false) {
   const slot = element("div", "lineup-slot prediction-slot");
   slot.append(element("div", "lineup-role", `配置: ${player.role}`));
   slot.append(element("strong", "lineup-player", player.player_name || "名前不明"));
   addTeamContext(slot, player.team_name, player.league, player.matchup);
   slot.append(element("span", "lineup-eff", `試合前平均 ${formatMetric(player.efficiency)}`));
-  slot.append(element("span", "prediction-actual", player.actual_efficiency === null
+  if (!upcoming) slot.append(element("span", "prediction-actual", player.actual_efficiency == null
     ? "当日EFF —" : `当日EFF ${formatMetric(player.actual_efficiency)}`));
+  slot.append(previousEffNode(player));
   return slot;
 }
 
 function addMatchupCard(matchup) {
   const card = element("article", "matchup-card");
   card.append(element("div", "matchup-league", matchup.league));
-  const teams = element("div", "matchup-teams");
-  const home = element("div", "matchup-team");
-  home.append(element("span", "matchup-side", "HOME"));
-  home.append(element("strong", "matchup-name", matchup.home_team_name));
-  home.append(element("span", "matchup-record", `${matchup.home_wins}勝${matchup.home_losses}敗`));
-  if (matchup.home_score !== null && matchup.home_score !== undefined) {
-    home.append(element("span", "matchup-score", `${matchup.home_result} ${matchup.home_score}–${matchup.away_score}`));
+  const teams = element("div", "compact-matchup-teams");
+  for (const side of ["home", "away"]) {
+    const row = element("div", "compact-matchup-team");
+    const name = element("strong", "compact-matchup-name", matchup[`${side}_team_name`]);
+    name.title = matchup[`${side}_team_name`];
+    row.append(name, element("small", "compact-matchup-record", `${matchup[`${side}_wins`]}勝${matchup[`${side}_losses`]}敗`));
+    teams.append(row);
   }
-  const away = element("div", "matchup-team");
-  away.append(element("span", "matchup-side", "AWAY"));
-  away.append(element("strong", "matchup-name", matchup.away_team_name));
-  away.append(element("span", "matchup-record", `${matchup.away_wins}勝${matchup.away_losses}敗`));
-  if (matchup.away_score !== null && matchup.away_score !== undefined) {
-    away.append(element("span", "matchup-score", `${matchup.away_result} ${matchup.away_score}–${matchup.home_score}`));
-  }
-  teams.append(home, element("span", "matchup-vs", "VS"), away);
   card.append(teams);
   return card;
 }
@@ -331,15 +341,16 @@ function renderBestFiveSummary(container, context, value, notes = []) {
 }
 
 function render(payload) {
-  const periodLabel = payload.scope === "today"
-    ? "本日対象 · 対戦チームの今季平均"
+  const upcoming = ["today", "next"].includes(payload.scope);
+  const periodLabel = upcoming
+    ? `次の試合 · ${payload.scheduled_date ? formatDate(payload.scheduled_date) : "日付未取得"}`
     : payload.scope === "season" ? "今シーズン平均" : formatDate(payload.date);
   selectedCaption.textContent = `${periodLabel} · ${payload.league === "all" ? "全リーグ" : payload.league}`;
-  gameCount.textContent = payload.scope === "today"
-    ? `本日 ${payload.game_count}試合`
+  gameCount.textContent = upcoming
+    ? `${payload.game_count}試合`
     : payload.scope === "season" ? `対象 ${payload.game_count}試合` : `${payload.game_count}試合`;
-  seasonAverageNote.hidden = !["season", "today"].includes(payload.scope);
-  todayScopeNote.hidden = payload.scope !== "today";
+  seasonAverageNote.hidden = !["season", "today", "next"].includes(payload.scope);
+  todayScopeNote.hidden = !upcoming;
   teamContextHeading.textContent = payload.scope === "season" ? "チーム" : "チーム・対戦";
   document.body.classList.toggle("daily-mode", payload.scope === "daily");
   gamesPlayedHeading.hidden = payload.scope === "daily";
@@ -347,13 +358,14 @@ function render(payload) {
   statsUrl.search = new URLSearchParams({ year: String(payload.season_year), tab: "1", target: "player-b1", value: "EFFPG", o: "desc", e: "2", dt: "avg" });
   officialSeasonLink.href = statsUrl.toString();
   matchupsGrid.replaceChildren(...(payload.matchups || []).map(addMatchupCard));
-  matchupsBlock.hidden = payload.scope !== "today" || !(payload.matchups || []).length;
-  const prediction = ["daily", "today"].includes(payload.scope) ? payload.prediction_lineup : null;
+  matchupsBlock.hidden = !upcoming || !(payload.matchups || []).length;
+  document.querySelector("#matchups-heading").textContent = `${payload.scheduled_date ? formatDate(payload.scheduled_date) : "対象日"}の対戦・今季成績（${payload.game_count}試合）`;
+  const prediction = ["daily", "today", "next"].includes(payload.scope) ? payload.prediction_lineup : null;
   if (prediction) {
-    predictionGrid.replaceChildren(...prediction.players.map(addPredictionSlot));
+    predictionGrid.replaceChildren(...prediction.players.map(player => addPredictionSlot(player, upcoming)));
     predictionGrid.hidden = false;
     predictionEmpty.hidden = true;
-    const actual = prediction.actual_efficiency_total == null
+    const actual = upcoming ? [] : prediction.actual_efficiency_total == null
       ? ["結果 未試合"]
       : [`結果 ${formatMetric(prediction.actual_efficiency_total)}`, `（出場${prediction.actual_players_played}/5）`];
     renderBestFiveSummary(predictionTotal, ["試合前平均EFF合計"],
@@ -365,16 +377,16 @@ function render(payload) {
     predictionEmpty.hidden = false;
   }
   officialUpdatedAt.textContent = formatUpdatedAt(payload.season_updated_at);
-  lineupHeading.textContent = ["season", "today"].includes(payload.scope)
+  lineupHeading.textContent = ["season", "today", "next"].includes(payload.scope)
     ? "シーズン平均ベスト5"
     : "当日のベスト5";
   overallBody.replaceChildren(...payload.overall.map(addOverallRow));
   overallEmpty.hidden = payload.overall.length !== 0;
   if (payload.best_lineup) {
     renderBestFiveSummary(lineupTotal,
-      [["season", "today"].includes(payload.scope) ? "平均EFF合計" : "EFF合計"],
+      [["season", "today", "next"].includes(payload.scope) ? "平均EFF合計" : "EFF合計"],
       formatMetric(payload.best_lineup.efficiency_total));
-    const lineupEffLabel = ["season", "today"].includes(payload.scope) ? "公式平均EFF" : "EFF";
+    const lineupEffLabel = ["season", "today", "next"].includes(payload.scope) ? "公式平均EFF" : "EFF";
     lineupGrid.replaceChildren(...payload.best_lineup.players.map(player => addLineupSlot(player, lineupEffLabel)));
     lineupGrid.hidden = false;
     lineupTotal.hidden = false;
@@ -392,7 +404,7 @@ function render(payload) {
   scoreEmpty.hidden = true;
   if (payload.scope === "daily") {
     if (score) {
-      renderBestFiveSummary(scoreTotal, ["スコア合計"], String(score.score_total), [
+      renderBestFiveSummary(scoreTotal, ["スコア合計"], formatMetric(score.score_total), [
         `EFF合計 ${formatMetric(score.efficiency_total)}`,
         `勝利チーム${score.winning_players}人（+${score.win_bonus_percent}%）`,
         `同チーム最大${score.largest_team_count}人（+${score.same_team_bonus_percent}%）`,
@@ -429,7 +441,7 @@ async function start() {
     if (!payload.dates.length) throw new Error("試合日のデータがありません。");
     if (dataUpdatedAt) dataUpdatedAt.textContent = formatUpdatedAt(payload.generated_at);
     dateSelect.replaceChildren();
-    addOption(dateSelect, "today", "本日対象（今季平均）");
+    addOption(dateSelect, "next", "次の試合");
     addOption(dateSelect, "season", "今季平均（全選手）");
     for (const date of payload.dates) addOption(dateSelect, date, formatDate(date));
     dateSelect.value = payload.dates[0];

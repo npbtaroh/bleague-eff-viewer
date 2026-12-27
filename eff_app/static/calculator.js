@@ -3,7 +3,10 @@ const RARITY_BONUS = [0, 100, 100, 130, 150, 200];
 const TEAM_BONUS = [0, 0, 1, 3, 5, 10];
 const form = document.querySelector("#calculator-form");
 const slots = document.querySelector("#calculator-slots");
-const format = value => value.toLocaleString("ja-JP", { maximumFractionDigits: 2 });
+const format = value => {
+  const rounded = Math.sign(value) * Math.round(Math.abs(value));
+  return (rounded === 0 ? 0 : rounded).toLocaleString("ja-JP");
+};
 
 function calculateScore(players, enabled) {
   const counts = {};

@@ -13,7 +13,7 @@ import sys
 from threading import Lock, Thread
 import webbrowser
 from contextlib import closing
-from datetime import datetime
+from datetime import datetime, date as date_type
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlencode, urlparse
@@ -34,6 +34,8 @@ ROLES = ("C", "PF", "SF", "SG", "PG")
 LEAGUE_TABS = (("B.PREMIER", "1"), ("B.ONE", "2"), ("B.NEXT", "3"))
 TODAY_SCHEDULE_CACHE: dict[str, object] = {"date": None, "loaded_at": 0.0, "games": []}
 TODAY_SCHEDULE_LOCK = Lock()
+NEXT_SCHEDULE_CACHE: dict[tuple[str, str], dict] = {}
+NEXT_SCHEDULE_LOCK = Lock()
 TEAM_ALIAS_CACHE: dict[tuple[str, int], dict[tuple[str, str], str]] = {}
 
 
@@ -62,13 +64,18 @@ def get_today_games() -> list[dict]:
 
 
 def _get_today_games_locked() -> list[dict]:
-    """Discover today's scheduled clubs from the official league schedule."""
     today = datetime.now(ZoneInfo("Asia/Tokyo")).date()
-    today_text = today.isoformat()
     now = datetime.now().timestamp()
-    if TODAY_SCHEDULE_CACHE["date"] == today_text and now - float(TODAY_SCHEDULE_CACHE["loaded_at"]) < 900:
+    if TODAY_SCHEDULE_CACHE["date"] == today.isoformat() and now - float(TODAY_SCHEDULE_CACHE["loaded_at"]) < 900:
         return list(TODAY_SCHEDULE_CACHE["games"])
+    games = get_games_on_date(today)
+    TODAY_SCHEDULE_CACHE.update(date=today.isoformat(), loaded_at=now, games=games)
+    return games
 
+
+def get_games_on_date(target: date_type, league_scope: str = "all") -> list[dict]:
+    """Validate both the selected calendar date and every official game detail."""
+    target_text = target.isoformat()
     parser = get_parser_module()
     games_by_key: dict[str, dict] = {}
 
@@ -87,9 +94,9 @@ def _get_today_games_locked() -> list[dict]:
             raise RuntimeError(f"日程={league}、詳細ページ={actual_league} が一致しません")
         page_date = re.search(r"(20\d{2})/(\d{1,2})/(\d{1,2})", title or "")
         if not page_date or (
-            f"{int(page_date[1]):04d}-{int(page_date[2]):02d}-{int(page_date[3]):02d}" != today_text
+            f"{int(page_date[1]):04d}-{int(page_date[2]):02d}-{int(page_date[3]):02d}" != target_text
         ):
-            raise RuntimeError(f"試合 {key} の公式詳細ページの日付が本日と一致しません")
+            raise RuntimeError(f"試合 {key} の公式詳細ページの日付が対象日と一致しません")
         home_nodes = detail_soup.select(".team-wrap.home .team-name .for-pc")
         away_nodes = detail_soup.select(".team-wrap.away .team-name .for-pc")
         home = parser.text(home_nodes[0]) if home_nodes else None
@@ -108,19 +115,21 @@ def _get_today_games_locked() -> list[dict]:
         }
 
     for league, tab in LEAGUE_TABS:
+        if league_scope != "all" and league != league_scope:
+            continue
         query = urlencode({
-            "year": today.year, "mon": f"{today.month:02d}", "day": f"{today.day:02d}",
+            "year": target.year, "mon": f"{target.month:02d}", "day": f"{target.day:02d}",
             "event": "", "club": "", "tab": tab, "ha": "", "fb": "",
         })
         schedule_html = parser.fetch_url(f"https://www.bleague.jp/schedule/?{query}").decode("utf-8", errors="replace")
         soup = parser.BeautifulSoup(schedule_html, "html.parser")
-        visible_dates, current_dates = parser.schedule_page_dates(soup, today.year)
+        visible_dates, current_dates = parser.schedule_page_dates(soup, target.year)
         if not visible_dates:
             raise RuntimeError(f"{league} の公式日程で日付表示を確認できません")
-        if today_text not in visible_dates:
+        if target_text not in visible_dates:
             continue
-        if today_text not in current_dates:
-            raise RuntimeError(f"{league} の日程選択日が本日と一致しません")
+        if target_text not in current_dates:
+            raise RuntimeError(f"{league} の日程選択日が対象日と一致しません")
 
         keys: list[str] = []
         for link in soup.select('a[href*="ScheduleKey="]'):
@@ -141,9 +150,47 @@ def _get_today_games_locked() -> list[dict]:
             for key, game in zip(new_keys, details):
                 games_by_key[key] = game
 
-    games = list(games_by_key.values())
-    TODAY_SCHEDULE_CACHE.update({"date": today_text, "loaded_at": now, "games": games})
-    return games
+    return list(games_by_key.values())
+
+
+def get_next_game_day(league: str = "all", start_date: date_type | None = None) -> dict:
+    """Find the earliest scheduled day on/after today for the selected leagues.
+
+    Read monthly calendars rather than requesting every empty day. Calendar years
+    advance explicitly at December; network/validation failures are never cached.
+    """
+    start = start_date or datetime.now(ZoneInfo("Asia/Tokyo")).date()
+    key = (start.isoformat(), league)
+    with NEXT_SCHEDULE_LOCK:
+        now = datetime.now().timestamp()
+        cached = NEXT_SCHEDULE_CACHE.get(key)
+        if cached and now - cached["loaded_at"] < 900:
+            return {"game_date": cached["game_date"], "games": list(cached["games"])}
+        parser = get_parser_module()
+        for offset in range(12):
+            month_index = start.year * 12 + start.month - 1 + offset
+            year, month_zero = divmod(month_index, 12)
+            month = month_zero + 1
+            candidates = set()
+            for item_league, tab in LEAGUE_TABS:
+                if league != "all" and item_league != league:
+                    continue
+                query = urlencode({"year": year, "mon": f"{month:02d}", "day": "01",
+                                   "event": "", "club": "", "tab": tab, "ha": "", "fb": ""})
+                html = parser.fetch_url(f"https://www.bleague.jp/schedule/?{query}").decode("utf-8", errors="replace")
+                soup = parser.BeautifulSoup(html, "html.parser")
+                visible, _ = parser.schedule_page_dates(soup, year)
+                if not visible and "該当するデータはございません" not in soup.get_text(" ", strip=True):
+                    raise RuntimeError(f"{item_league} の公式日程を確認できません（{year}-{month:02d}）")
+                candidates.update(day for day in visible if day >= start.isoformat()
+                                  and day.startswith(f"{year}-{month:02d}-"))
+            for candidate in sorted(candidates):
+                games = get_games_on_date(date_type.fromisoformat(candidate), league)
+                if games:
+                    result = {"game_date": candidate, "games": games}
+                    NEXT_SCHEDULE_CACHE[key] = {**result, "loaded_at": now}
+                    return result
+        return {"game_date": None, "games": []}
 
 
 def connect_db(path: Path) -> sqlite3.Connection:
@@ -214,7 +261,7 @@ def optimize_lineup(players: list[dict]) -> dict | None:
         return None
     total, assignment = result
     return {
-        "efficiency_total": round(total, 1),
+        "efficiency_total": total,
         "players": [
             {"role": role, **assignment[index]}
             for index, role in enumerate(ROLES)
@@ -364,9 +411,11 @@ def display_matchup(context: dict | None, league: str | None,
 
 
 def build_matchup_context(path: Path, game_date: str, league: str,
-                          scheduled_games: list[dict] | None = None) -> tuple[dict, list[dict]]:
+                          scheduled_games: list[dict] | None = None,
+                          include_results: bool = True) -> tuple[dict, list[dict]]:
     """Build compact team/opponent records and the selected day's result."""
-    season_year = current_season_year()
+    target = date_type.fromisoformat(game_date)
+    season_year = target.year if target.month >= 7 else target.year - 1
     season_start = f"{season_year}-07-01"
     with closing(connect_db(path)) as con:
         if scheduled_games is None:
@@ -381,7 +430,10 @@ def build_matchup_context(path: Path, game_date: str, league: str,
             games = [dict(game) for game in scheduled_games
                      if league == "all" or game["league"] == league]
             keys = [game.get("schedule_key") for game in games if game.get("schedule_key") is not None]
-            if keys:
+            if not include_results:
+                for game in games:
+                    game["home_score"] = game["away_score"] = None
+            if keys and include_results:
                 stored_scores = {row[0]: (row[1], row[2]) for row in con.execute(
                     "SELECT schedule_key,home_score,away_score FROM games WHERE schedule_key IN (" +
                     ",".join("?" for _ in keys) + ")", keys
@@ -425,12 +477,12 @@ def build_matchup_context(path: Path, game_date: str, league: str,
         away_losses = away_record[1] + (1 if away_result == "×" else 0)
         contexts[(game_league, home)] = {
             "team_wins": home_wins, "team_losses": home_losses,
-            "opponent_name": away, "opponent_wins": away_record[0], "opponent_losses": away_record[1],
+            "opponent_name": away, "opponent_wins": away_wins, "opponent_losses": away_losses,
             "team_score": home_score, "opponent_score": away_score, "result_mark": home_result,
         }
         contexts[(game_league, away)] = {
             "team_wins": away_wins, "team_losses": away_losses,
-            "opponent_name": home, "opponent_wins": home_record[0], "opponent_losses": home_record[1],
+            "opponent_name": home, "opponent_wins": home_wins, "opponent_losses": home_losses,
             "team_score": away_score, "opponent_score": home_score, "result_mark": away_result,
         }
         matchups.append({
@@ -539,7 +591,7 @@ def historical_prediction_candidates(path: Path, game_date: str, league: str,
             - item["blocks_received"] - item["fouls"] - (item["fga"] - item["fgm"])
             - (item["fta"] - item["ftm"])
         )
-        item["efficiency"] = round(total_eff / gp, 1)
+        item["efficiency"] = total_eff / gp
         output.append(item)
     output.sort(key=lambda player: (-player["efficiency"], player["player_name"] or ""))
     return output
@@ -569,7 +621,7 @@ def get_pregame_averages(path: Path, game_date: str) -> dict[tuple[str, str], di
         """, (f"{season_year}-07-01", game_date)).fetchall()
     return {
         (str(player_id), league): {
-            "pregame_efficiency": round(total / appearances, 1),
+            "pregame_efficiency": total / appearances,
             "pregame_games_played": appearances,
         }
         for league, player_id, appearances, total in rows
@@ -664,9 +716,54 @@ def get_or_create_daily_prediction(path: Path, game_date: str, league: str,
     return lineup
 
 
+def get_previous_games(path: Path, cutoff: str, players: list[dict],
+                       aliases: dict | None = None) -> dict[tuple[str, str, str], dict]:
+    """Use each team's immediately preceding recorded game, never skip a DNP."""
+    target = date_type.fromisoformat(cutoff)
+    year = target.year if target.month >= 7 else target.year - 1
+    aliases = aliases or {}
+    with closing(connect_db(path)) as con:
+        games = con.execute("""
+            SELECT schedule_key,league,game_date,home_team_name,away_team_name
+            FROM games g WHERE game_date>=? AND game_date<?
+              AND ((home_score IS NOT NULL AND away_score IS NOT NULL)
+                   OR EXISTS (SELECT 1 FROM player_period_stats p
+                              WHERE p.schedule_key=g.schedule_key AND p.period=0
+                                AND COALESCE(p.minutes_seconds,0)>0))
+            ORDER BY game_date DESC,schedule_key DESC
+        """, (f"{year}-07-01", cutoff)).fetchall()
+        rows = con.execute("""
+            SELECT p.schedule_key,g.league,p.player_id,p.team_name,p.efficiency,
+                   p.minutes_seconds
+            FROM player_period_stats p JOIN games g USING(schedule_key)
+            WHERE p.period=0 AND g.game_date>=? AND g.game_date<?
+        """, (f"{year}-07-01", cutoff)).fetchall()
+    latest = {}
+    for key, league, day, home, away in games:
+        for team in (home, away):
+            team = short_team_name(aliases, league, team)
+            latest.setdefault((league, team), (key, day))
+    appearances = {
+        (key, league, str(pid), short_team_name(aliases, league, team)): eff
+        for key, league, pid, team, eff, minutes in rows if (minutes or 0)>0
+    }
+    result = {}
+    for player in players:
+        pid, league, team = str(player['player_id']), player['league'], player['team_name']
+        game = latest.get((league, team))
+        eff = appearances.get((game[0], league, pid, team)) if game else None
+        result[(pid, league, team)] = {
+            "previous_efficiency": eff,
+            "previous_game_date": game[1] if game else None,
+            "previous_game_status": "played" if eff is not None else (
+                "did_not_play_or_missing" if game else "no_record"),
+        }
+    return result
+
+
 def get_rankings(path: Path, game_date: str, league: str) -> dict:
-    today_mode = game_date == "today"
-    season_mode = game_date in {"season", "today"}
+    today_mode = game_date in {"today", "next"}
+    season_mode = game_date in {"season", "today", "next"}
     season_year = current_season_year()
     team_aliases = get_official_team_aliases(path, season_year)
     league_clause = ""
@@ -675,48 +772,31 @@ def get_rankings(path: Path, game_date: str, league: str) -> dict:
         league_clause = " AND o.league = ?" if season_mode else " AND g.league = ?"
         params.append(league)
     selected_today_games: list[dict] = []
-    today_player_ids: list[str] = []
     today_team_pairs: list[tuple[str, str]] = []
     today_matchups: list[dict] = []
     matchup_contexts: dict[tuple[str, str], dict] = {}
     season_updated_at = None
+    scheduled_date = None
     if today_mode:
-        selected_today_games = [game for game in get_today_games()
-                                if league == "all" or game["league"] == league]
-        today_teams = sorted({
-            name for game in selected_today_games
-            for name in (game["home_team_name"], game["away_team_name"])
-        })
-        if not today_teams:
-            raise ValueError("本日は公式日程に試合がありません。")
+        schedule = get_next_game_day(league)
+        scheduled_date = schedule["game_date"]
+        selected_today_games = schedule["games"]
+        if not selected_today_games:
+            raise ValueError("今後12か月の公式日程に対象の試合が見つかりません。")
+        target = date_type.fromisoformat(scheduled_date)
+        season_year = target.year if target.month >= 7 else target.year - 1
+        team_aliases = get_official_team_aliases(path, season_year)
         today_team_pairs = sorted({
-            (game["league"], short_team_name(
-                team_aliases, game["league"], team
-            ) or team)
+            (game["league"], short_team_name(team_aliases, game["league"], team) or team)
             for game in selected_today_games
             for team in (game["home_team_name"], game["away_team_name"])
         })
-        with closing(connect_db(path)) as con:
-            team_rows = con.execute(
-                "SELECT DISTINCT p.player_id FROM player_period_stats p JOIN games g USING(schedule_key) "
-                "WHERE p.period=0 AND p.minutes_seconds>0 AND g.game_date>=? "
-                "AND g.game_date<? AND p.team_name IN (" + ",".join("?" for _ in today_teams) + ")",
-                [f"{season_year}-07-01", f"{season_year + 1}-07-01", *today_teams],
-            ).fetchall()
-            today_text = datetime.now(ZoneInfo("Asia/Tokyo")).date().isoformat()
         matchup_contexts, today_matchups = build_matchup_context(
-            path, today_text, league, selected_today_games
+            path, scheduled_date, league, selected_today_games, include_results=False
         )
         for matchup in today_matchups:
-            matchup["home_team_name"] = short_team_name(
-                team_aliases, matchup["league"], matchup["home_team_name"]
-            )
-            matchup["away_team_name"] = short_team_name(
-                team_aliases, matchup["league"], matchup["away_team_name"]
-            )
-        today_player_ids = [str(row[0]) for row in team_rows]
-        if not today_player_ids:
-            raise ValueError("本日の対戦チームに、今季スタッツがある選手が見つかりません。")
+            for name in ("home_team_name", "away_team_name"):
+                matchup[name] = short_team_name(team_aliases, matchup["league"], matchup[name])
     with closing(connect_db(path)) as con:
         if season_mode:
             player_filter = ""
@@ -789,17 +869,17 @@ def get_rankings(path: Path, game_date: str, league: str) -> dict:
             "team_name": short_team_name(team_aliases, row_league, team_name),
             "player_name": player_name,
             "position": position,
-            "efficiency": round(float(efficiency or 0), 1) if season_mode else efficiency,
-            "points": round(float(points or 0), 1) if season_mode else points,
-            "total_rebounds": round(float(rebounds or 0), 1) if season_mode else rebounds,
-            "assists": round(float(assists or 0), 1) if season_mode else assists,
+            "efficiency": float(efficiency or 0) if season_mode else efficiency,
+            "points": float(points or 0) if season_mode else points,
+            "total_rebounds": float(rebounds or 0) if season_mode else rebounds,
+            "assists": float(assists or 0) if season_mode else assists,
             "minutes": minutes,
             "games_played": appearances,
             "matchup": display_matchup(raw_matchup, resolved_league, team_aliases),
         })
     prediction_lineup = None
     if today_mode:
-        today_text = datetime.now(ZoneInfo("Asia/Tokyo")).date().isoformat()
+        today_text = scheduled_date
         today_participating = {
             (game["league"], team)
             for game in selected_today_games
@@ -808,9 +888,23 @@ def get_rankings(path: Path, game_date: str, league: str) -> dict:
         pregame_players = historical_prediction_candidates(
             path, today_text, league, today_participating
         )
-        prediction_lineup = get_or_create_daily_prediction(
-            path, today_text, league, pregame_players, matchup_contexts, team_aliases
-        )
+        if today_text > datetime.now(ZoneInfo("Asia/Tokyo")).date().isoformat():
+            # Future lineups follow newly imported results; freeze only on game day.
+            prediction_lineup = optimize_lineup(pregame_players)
+            if prediction_lineup:
+                for player in prediction_lineup["players"]:
+                    player_league, context = matchup_for_team(
+                        matchup_contexts, player["league"], player["team_name"], team_aliases
+                    )
+                    player["matchup"] = display_matchup(context, player_league, team_aliases)
+                    player["team_name"] = short_team_name(team_aliases, player["league"], player["team_name"])
+                    player["actual_efficiency"] = None
+                prediction_lineup["actual_efficiency_total"] = None
+                prediction_lineup["actual_players_played"] = 0
+        else:
+            prediction_lineup = get_or_create_daily_prediction(
+                path, today_text, league, pregame_players, matchup_contexts, team_aliases
+            )
     elif not season_mode:
         matchup_contexts, _ = build_matchup_context(path, game_date, league)
         for player in players:
@@ -829,6 +923,14 @@ def get_rankings(path: Path, game_date: str, league: str) -> dict:
                 (str(player["player_id"]), player["league"]),
                 {"pregame_efficiency": None, "pregame_games_played": 0},
             ))
+    cutoff = scheduled_date if today_mode else (
+        datetime.now(ZoneInfo("Asia/Tokyo")).date().isoformat() if season_mode else game_date
+    )
+    history_players = players + (prediction_lineup["players"] if prediction_lineup else [])
+    previous = get_previous_games(path, cutoff, history_players, team_aliases)
+    for player in history_players:
+        player.update(previous.get((str(player["player_id"]), player.get("league"), player["team_name"]),
+                                  {"previous_efficiency": None, "previous_game_date": None}))
     by_position = {role: [] for role in ROLES}
     for player in players:
         for role in ROLES:
@@ -836,8 +938,9 @@ def get_rankings(path: Path, game_date: str, league: str) -> dict:
                 by_position[role].append(player)
     return {
         "date": game_date,
-        "scope": "today" if today_mode else ("season" if season_mode else "daily"),
+        "scope": "next" if today_mode else ("season" if season_mode else "daily"),
         "league": league,
+        "scheduled_date": scheduled_date,
         "season_year": season_year,
         "game_count": game_count,
         "overall": players[:10],
@@ -909,7 +1012,7 @@ def handler_for(db_path: Path):
                 game_date = query.get("date", [""])[0]
                 league = query.get("league", ["all"])[0]
                 try:
-                    if game_date not in {"season", "today"} and game_date not in get_dates(db_path):
+                    if game_date not in {"season", "today", "next"} and game_date not in get_dates(db_path):
                         self.respond_json({"error": "選択した日付のデータがありません。"}, 400)
                         return
                     if league != "all" and league not in get_leagues(db_path):
@@ -962,15 +1065,16 @@ def main() -> None:
 
 
 def prefetch_today_schedule(db_path: Path) -> None:
-    """Warm today's schedule and freeze its pregame lineup in the background."""
+    """Warm the next scheduled day and its pregame lineup in the background."""
     try:
-        games = get_today_games()
-        print(f"本日の試合日程を準備しました（{len(games)}試合）")
+        schedule = get_next_game_day()
+        games = schedule["games"]
+        print(f"次の試合日程を準備しました（{schedule['game_date']}・{len(games)}試合）")
         if games:
             get_rankings(db_path, "today", "all")
-            print("本日の試合前予想5人を保存しました")
+            print("次の試合の試合前予想5人を準備しました")
     except Exception as error:
-        print(f"本日の日程または試合前予想を事前準備できませんでした。選択時に再試行します: {error}")
+        print(f"次の試合の日程または試合前予想を事前準備できませんでした。選択時に再試行します: {error}")
 
 
 if __name__ == "__main__":

@@ -51,7 +51,7 @@ def main() -> int:
         json.dump({"dates": dates, "leagues": leagues, "generated_at": generated_at},
                   stream, ensure_ascii=False, indent=2)
 
-    scopes = ["today", "season", *dates]
+    scopes = ["next", "season", *dates]
     all_leagues = ["all", *leagues]
     errors = []
     for scope in scopes:
@@ -70,7 +70,7 @@ def main() -> int:
     print(f"静的ページを生成しました: {out_dir}")
     print(f"試合日 {len(dates)}日、ランキングJSON {len(scopes) * len(all_leagues)}件")
     if errors:
-        print(f"注意: 利用できない条件が {len(errors)}件あります（本日の日程なし等）")
+        print(f"注意: 利用できない条件が {len(errors)}件あります（今後の日程未公表等）")
         for error in errors:
             print(f"  {error}")
     return 0
