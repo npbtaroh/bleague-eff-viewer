@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
 import json
 import mimetypes
@@ -718,7 +719,7 @@ def get_or_create_daily_prediction(path: Path, game_date: str, league: str,
 
 def get_previous_games(path: Path, cutoff: str, players: list[dict],
                        aliases: dict | None = None) -> dict[tuple[str, str, str], dict]:
-    """Use each team's immediately preceding recorded game, never skip a DNP."""
+    """Report the preceding game and appearances across the last five team games."""
     target = date_type.fromisoformat(cutoff)
     year = target.year if target.month >= 7 else target.year - 1
     aliases = aliases or {}
@@ -738,25 +739,47 @@ def get_previous_games(path: Path, cutoff: str, players: list[dict],
             FROM player_period_stats p JOIN games g USING(schedule_key)
             WHERE p.period=0 AND g.game_date>=? AND g.game_date<?
         """, (f"{year}-07-01", cutoff)).fetchall()
-    latest = {}
+    recent_games = defaultdict(list)
     for key, league, day, home, away in games:
         for team in (home, away):
             team = short_team_name(aliases, league, team)
-            latest.setdefault((league, team), (key, day))
-    appearances = {
-        (key, league, str(pid), short_team_name(aliases, league, team)): eff
-        for key, league, pid, team, eff, minutes in rows if (minutes or 0)>0
-    }
+            history = recent_games[(league, team)]
+            if len(history) < 5:
+                history.append((key, day))
+
+    appearances = {}
+    teams_with_stats = set()
+    for key, league, pid, team, eff, minutes in rows:
+        if (minutes or 0) > 0:
+            team = short_team_name(aliases, league, team)
+            appearances[(key, league, str(pid), team)] = eff
+            teams_with_stats.add((key, league, team))
+
     result = {}
     for player in players:
         pid, league, team = str(player['player_id']), player['league'], player['team_name']
-        game = latest.get((league, team))
-        eff = appearances.get((game[0], league, pid, team)) if game else None
+        history = recent_games.get((league, team), [])
+        game = history[0] if history else None
+        previous = (game[0], league, pid, team) if game else None
+        if game is None:
+            status = "no_record"
+        elif previous in appearances:
+            status = "played"
+        elif (game[0], league, team) in teams_with_stats:
+            status = "did_not_play"
+        else:
+            status = "missing_stats"
         result[(pid, league, team)] = {
-            "previous_efficiency": eff,
+            "previous_efficiency": appearances.get(previous),
             "previous_game_date": game[1] if game else None,
-            "previous_game_status": "played" if eff is not None else (
-                "did_not_play_or_missing" if game else "no_record"),
+            "previous_game_status": status,
+            "recent_team_games": len(history),
+            "recent_team_games_played": sum(
+                (key, league, pid, team) in appearances for key, _ in history
+            ),
+            "recent_team_games_missing_stats": sum(
+                (key, league, team) not in teams_with_stats for key, _ in history
+            ),
         }
     return result
 

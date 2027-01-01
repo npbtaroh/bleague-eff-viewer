@@ -56,14 +56,21 @@ class PreviousAppearanceTests(unittest.TestCase):
             db=Path(tmp)/'test.db'
             with closing(sqlite3.connect(db)) as con,con:
                 con.executescript('CREATE TABLE games(schedule_key INTEGER,game_date TEXT,league TEXT,home_team_name TEXT,away_team_name TEXT,home_score INTEGER,away_score INTEGER);CREATE TABLE player_period_stats(schedule_key INTEGER,player_id TEXT,team_name TEXT,period INTEGER,minutes_seconds INTEGER,efficiency INTEGER);')
-                games=[(1,'2026-06-30','L','A','B',80,70),(2,'2026-09-01','L','A','B',80,70),(3,'2026-09-04','L','A','B',80,70),(4,'2026-09-05','L','A','B',80,70),(5,'2026-09-06','L','A','B',80,70),(6,'2026-09-03','OTHER','A','B',80,70),(7,'2026-09-04','L','C','D',80,70)]
+                games=[(1,'2026-06-30','L','A','B',80,70),(2,'2026-09-01','L','A','B',80,70),(3,'2026-09-04','L','A','B',80,70),(4,'2026-09-05','L','A','B',80,70),(5,'2026-09-06','L','A','B',80,70),(6,'2026-09-03','OTHER','A','B',80,70),(7,'2026-09-04','L','C','D',80,70), (8,'2026-07-01','L','A','B',80,70), (9,'2026-07-02','L','A','B',80,70), (10,'2026-07-03','L','A','B',80,70), (11,'2026-07-04','L','A','B',80,70)]
                 con.executemany('INSERT INTO games VALUES (?,?,?,?,?,?,?)',games)
-                con.executemany('INSERT INTO player_period_stats VALUES (?,?,?,?,?,?)',[(1,'p','A',0,60,999),(2,'p','A',0,60,30),(3,'p','A',0,0,0),(3,'q','A',0,60,0),(3,'q','A',1,60,900),(4,'p','A',0,60,100),(5,'p','A',0,60,200),(6,'p','A',0,60,90)])
+                con.executemany('INSERT INTO player_period_stats VALUES (?,?,?,?,?,?)',[(1,'p','A',0,60,999),(2,'p','A',0,60,30),(3,'p','A',0,0,0),(3,'q','A',0,60,0),(3,'q','A',1,60,900),(4,'p','A',0,60,100),(5,'p','A',0,60,200),(6,'p','A',0,60,90), (8,'p','A',0,60,1000), (9,'q','A',0,60,50), (10,'q','A',0,60,50), (11,'p','A',0,60,60)])
             players=[{'player_id':pid,'league':league,'team_name':team} for pid,league,team in [('p','L','A'),('q','L','A'),('absent','L','A'),('p','OTHER','A'),('p','L','C'),('p','L','NEW')]]
             result=ns['get_previous_games'](db,'2026-09-05',players)
             self.assertIsNone(result[('p','L','A')]['previous_efficiency'])
             self.assertEqual(result[('p','L','A')]['previous_game_date'],'2026-09-04')
             self.assertEqual(result[('q','L','A')]['previous_efficiency'],0)
+            self.assertEqual(result[('p','L','A')]['previous_game_status'], 'did_not_play')
+            self.assertEqual(result[('p','L','A')]['recent_team_games'], 5)
+            self.assertEqual(result[('p','L','A')]['recent_team_games_played'], 2)
+            self.assertEqual(result[('q','L','A')]['recent_team_games_played'], 3)
+            self.assertEqual(result[('p','L','C')]['previous_game_status'], 'missing_stats')
+            self.assertEqual(result[('p','L','C')]['recent_team_games_missing_stats'], 1)
+            self.assertEqual(result[('p','OTHER','A')]['recent_team_games'], 1)
             self.assertIsNone(result[('absent','L','A')]['previous_efficiency'])
             self.assertEqual(result[('p','OTHER','A')]['previous_efficiency'],90)
             self.assertIsNone(result[('p','L','C')]['previous_efficiency'])

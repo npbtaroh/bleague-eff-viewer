@@ -208,14 +208,32 @@ function addTeamContext(parent, teamName, league, matchup, compactRanking = fals
   parent.append(context);
 }
 
-function previousEffNode(player, compact = false) {
+function previousEffNode(player, compact = false, upcoming = false) {
+  if (upcoming && player.recent_team_games > 0) {
+    const node = element("small", "previous-eff upcoming-appearance");
+    const previous = player.previous_game_status === "did_not_play"
+      ? "前戦出場なし"
+      : player.previous_game_status === "missing_stats"
+        ? "前戦の記録なし"
+        : player.previous_efficiency == null
+          ? "前戦EFF —"
+          : `${compact ? "前EFF" : "前試合EFF"} ${formatMetric(player.previous_efficiency)}`;
+    const recent = `直近${player.recent_team_games}戦 ${player.recent_team_games_played}試合出場`;
+    const missing = player.recent_team_games_missing_stats;
+    node.append(
+      element("span", player.previous_game_status === "did_not_play" ? "previous-dnp" : "", previous),
+      element("span", "", missing ? `${recent}（未取得${missing}戦）` : recent),
+    );
+    if (player.previous_game_date) node.title = `チームの前試合：${formatDate(player.previous_game_date)}`;
+    return node;
+  }
   const value = player.previous_efficiency == null ? "—" : formatMetric(player.previous_efficiency);
   const node = element("small", "previous-eff", `${compact ? "前EFF" : "前試合EFF"} ${value}`);
   node.title = player.previous_game_date ? `チームの前試合：${formatDate(player.previous_game_date)}${player.previous_efficiency == null ? "（出場なし、または記録未取得）" : ""}` : "チームの前試合の記録がありません";
   return node;
 }
 
-function addOverallRow(player, index) {
+function addOverallRow(player, index, upcoming = false) {
   const row = document.createElement("tr");
   const values = [
     [String(index + 1), ""],
@@ -240,7 +258,7 @@ function addOverallRow(player, index) {
       cell.replaceChildren(
         element("strong", "", value),
         element("small", "player-mobile-meta", player.position || "—"),
-        previousEffNode(player, true),
+        previousEffNode(player, true, upcoming),
       );
     }
     row.append(cell);
@@ -248,7 +266,7 @@ function addOverallRow(player, index) {
   return row;
 }
 
-function addPositionCard(role, players) {
+function addPositionCard(role, players, upcoming = false) {
   const card = element("section", "position-card");
   const heading = element("h3", "", role);
   heading.append(element("span", "", "EFF"));
@@ -280,7 +298,7 @@ function addPositionCard(role, players) {
     const result = element("span", "position-result");
     if (matchup?.result_mark) result.append(element("strong", `team-result-mark ${matchup.result_mark === "○" ? "win" : "loss"}`, matchup.result_mark));
     if (matchup?.team_score != null && matchup?.opponent_score != null) result.append(element("span", "position-game-score", `${matchup.team_score}–${matchup.opponent_score}`));
-    recentLine.append(result, previousEffNode(player, true));
+    recentLine.append(result, previousEffNode(player, true, upcoming));
     item.append(nameLine, teamLine, matchupLine, recentLine);
     list.append(item);
   });
@@ -312,7 +330,7 @@ function addPredictionSlot(player, upcoming = false) {
   slot.append(element("span", "lineup-eff", `試合前平均 ${formatMetric(player.efficiency)}`));
   if (!upcoming) slot.append(element("span", "prediction-actual", player.actual_efficiency == null
     ? "当日EFF —" : `当日EFF ${formatMetric(player.actual_efficiency)}`));
-  slot.append(previousEffNode(player));
+  slot.append(previousEffNode(player, false, upcoming));
   return slot;
 }
 
@@ -380,7 +398,7 @@ function render(payload) {
   lineupHeading.textContent = ["season", "today", "next"].includes(payload.scope)
     ? "シーズン平均ベスト5"
     : "当日のベスト5";
-  overallBody.replaceChildren(...payload.overall.map(addOverallRow));
+  overallBody.replaceChildren(...payload.overall.map((player, index) => addOverallRow(player, index, upcoming)));
   overallEmpty.hidden = payload.overall.length !== 0;
   if (payload.best_lineup) {
     renderBestFiveSummary(lineupTotal,
@@ -415,7 +433,7 @@ function render(payload) {
       scoreEmpty.hidden = false;
     }
   }
-  positionGrid.replaceChildren(...ROLE_ORDER.map(role => addPositionCard(role, payload.by_position[role] || [])));
+  positionGrid.replaceChildren(...ROLE_ORDER.map(role => addPositionCard(role, payload.by_position[role] || [], upcoming)));
   configureBestFive(payload.scope);
   statusBox.hidden = true;
   results.hidden = false;
